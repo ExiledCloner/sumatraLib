@@ -61,6 +61,7 @@ struct BookLibraryEntry {
 static Vec<BookLibraryEntry> gBookLibrary;
 static bool gBookLibraryLoaded = false;
 static i64 gBookLibraryLoadedSize = -2;
+static bool gBookLibraryEscapedFields = false;
 static constexpr char kBookLibrarySep = '\x1f';
 
 static TempStr BookLibraryIndexPathTemp() {
@@ -87,7 +88,7 @@ static bool BookLibraryTakeField(Str* row, Str* field) {
     int out = 0;
     for (int i = 0; i < p; i++) {
         char ch = src[i];
-        if (ch == '\\' && i + 1 < p) {
+        if (gBookLibraryEscapedFields && ch == '\\' && i + 1 < p) {
             char next = src[i + 1];
             if (next == 'n') { ch = '\n'; i++; }
             else if (next == 'r') { ch = '\r'; i++; }
@@ -151,6 +152,8 @@ static void BookLibrarySave() {
     TempStr path = BookLibraryIndexPathTemp();
     if (len(path) == 0 || !dir::CreateForFile(path)) return;
     str::Builder out;
+    gBookLibraryEscapedFields = true;
+    out.Append(StrL("# SumatraBookshelf-v2\n"));
     for (int i = len(gBookLibrary) - 1; i >= 0; i--) {
         const BookLibraryEntry& e = gBookLibrary[i];
         if (!e.fs || len(e.fs->filePath) == 0) continue;
@@ -177,9 +180,15 @@ void BookLibraryEnsureLoaded() {
     if (gBookLibraryLoaded && size == gBookLibraryLoadedSize) return;
     gBookLibraryLoaded = true;
     gBookLibraryLoadedSize = size;
+    gBookLibraryEscapedFields = false;
     if (size <= 0) return;
     Str data = file::ReadFile(path);
     AutoFree freeData(data.s);
+    int headerEnd = str::IndexOfChar(data, '\n');
+    if (headerEnd >= 0 && str::Eq(Str(data.s, headerEnd), StrL("# SumatraBookshelf-v2"))) {
+        gBookLibraryEscapedFields = true;
+        data = Str(data.s + headerEnd + 1, data.len - headerEnd - 1);
+    }
     while (len(data) > 0) {
         int end = str::IndexOfChar(data, '\n');
         Str line = end < 0 ? data : Str(data.s, end);
@@ -270,6 +279,7 @@ int BookLibraryScanFolder(Str folder) {
 void BookLibraryRecordOpened(Str path, DocController* ctrl, MainWindow* win) {
     if (!win || len(path) == 0 || !CanAccessDisk() || !HasPermission(Perm::SavePreferences) ||
         gPluginMode || !file::Exists(path) || path::GetType(path) == path::Type::Dir) return;
+    BookLibraryEnsureLoaded();
     FileType ft = GuessFileTypeFromName(path, true);
     if (!BookLibrarySupported(ft)) return;
     TempStr title, author, language, tags, publisher, published, description, drm, identifier;
