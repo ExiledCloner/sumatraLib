@@ -471,7 +471,9 @@ static void HomeRecentClicked(MainWindow* win, VirtMouseEvent*) { SetHomeLibrary
             "    c.sortByFreq = gSettings && gSettings->homePageSortByFrequentlyRead;",
             "save Bookshelf mode and header")
     replace(home,
+            "    OffsetThumbnailLayouts(c.thumbs, dy);\n    c.scrollY = scrollY;\n\n"
             "    l.rcThumbsArea = c.rcThumbsArea;\n    l.rcSearchBorder = c.rcSearchBorder;",
+            "    OffsetThumbnailLayouts(c.thumbs, dy);\n    c.scrollY = scrollY;\n\n"
             "    l.rcThumbsArea = c.rcThumbsArea;\n"
             "    l.rcBookLibraryHeader = c.rcBookLibraryHeader;\n"
             "    l.rcSearchBorder = c.rcSearchBorder;",
