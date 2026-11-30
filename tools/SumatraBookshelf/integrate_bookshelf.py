@@ -350,9 +350,8 @@ def apply(root: Path) -> None:
             "        if (fs) { SetThumbnail(fs, d->bmp); d->bmp = nullptr; MaybeRedrawHomePage(); }\n"
             "        else { FreePixmap(d->bmp); d->bmp = nullptr; }",
             "attach thumbnail to matching catalogue state")
-    replace(legacy_sumatra, '#include "HomePage.h"\n',
-            '#include "HomePage.h"\n#include "HomePageCommon.h"\n',
-            "Bookshelf API declaration in document-open handler")
+    insert(legacy_sumatra, '#include "HomePage.h"', '#include "HomePageCommon.h"',
+           "Bookshelf API declaration in document-open handler")
     replace(legacy_sumatra,
             "    bool skipHistory = transient || args->skipHistory || (win->CurrentTab() && win->CurrentTab()->skipHistory);\n",
             "    bool skipHistory = transient || args->skipHistory || (win->CurrentTab() && win->CurrentTab()->skipHistory);\n"
