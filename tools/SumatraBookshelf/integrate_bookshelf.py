@@ -402,8 +402,7 @@ static void HomeRecentClicked(MainWindow* win, VirtMouseEvent*) { SetHomeLibrary
             "grid renderer library flag")
     replace(home,
             "    float progress = 0;\n    TempStr meta = HomeThumbnailMetaTemp(fs, &progress);\n"
-            "    if (progress > 0) {",
-            "    float progress = 0;\n    TempStr meta = HomeThumbnailMetaTemp(fs, &progress);\n"
+            "    Str path = fs->filePath;\n    TempStr fileName = path::GetBaseNameTemp(path);\n"
             "    if (libraryMode) {\n"
             "        BookLibraryInfo info{};\n"
             "        if (BookLibraryGetInfo(path, &info)) {\n"
@@ -414,6 +413,11 @@ static void HomeRecentClicked(MainWindow* win, VirtMouseEvent*) { SetHomeLibrary
             "    }\n"
             "    if (progress > 0) {",
             "grid captions use catalogue metadata")
+    replace(home,
+            "    Rect rcName = thumb.rcText;\n    rcName.dy = kThumbsCaptionLineDy;\n    Str path = fs->filePath;\n    TempStr fileName = path::GetBaseNameTemp(path);",
+            "    Rect rcName = thumb.rcText;\n    rcName.dy = kThumbsCaptionLineDy;",
+            "avoid redeclaring grid caption path and title")
+
     insert(home, "static void DrawHomeListRow(Gfx* gfx, ThumbnailLayout& thumb, const StrVec& filterWords, Vec<u8>& highlighted,\n",
            DRAW, "Bookshelf table drawing helpers")
     replace(home,
