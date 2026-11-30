@@ -535,6 +535,13 @@ static void HomeRecentClicked(MainWindow* win, VirtMouseEvent*) { SetHomeLibrary
             "        if (hasFilter && !libraryMode) {\n            TempStr baseName = path::GetBaseNameTemp(fs->filePath);",
             "avoid basename-only filter in Bookshelf")
     replace(home,
+            "    ServerFilesEnsureListed();\n    AppendServerOnlyFiles(fileStates, l.filterWords);",
+            "    if (!libraryMode) {\n"
+            "        ServerFilesEnsureListed();\n"
+            "        AppendServerOnlyFiles(fileStates, l.filterWords);\n"
+            "    }",
+            "exclude server-only files from the personal Bookshelf")
+    replace(home,
             "    int thumbsContentWidth = (thumbsColsForLayout * frame.dx) + ((thumbsColsForLayout - 1) * kThumbsSpaceBetweenX);\n",
             "    int thumbsContentWidth = (thumbsColsForLayout * frame.dx) + ((thumbsColsForLayout - 1) * kThumbsSpaceBetweenX);\n"
             "    if (libraryMode && showList) {\n"
