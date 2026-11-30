@@ -343,6 +343,9 @@ def apply(root: Path) -> None:
             "        if (fs) { SetThumbnail(fs, d->bmp); d->bmp = nullptr; MaybeRedrawHomePage(); }\n"
             "        else { FreePixmap(d->bmp); d->bmp = nullptr; }",
             "attach thumbnail to matching catalogue state")
+    replace(legacy_sumatra, '#include "HomePage.h"\\n',
+            '#include "HomePage.h"\\n#include "HomePageCommon.h"\\n',
+            "Bookshelf API declaration in document-open handler")
     replace(legacy_sumatra,
             "    if (SettingsRememberOpenedFiles() && !skipHistory) {\n        ReportIf(!str::Eq(fullPath, path));",
             "    if (currTab->ctrl) BookLibraryRecordOpened(fullPath, currTab->ctrl, win);\n"
