@@ -404,6 +404,8 @@ static void HomeRecentClicked(MainWindow* win, VirtMouseEvent*) { SetHomeLibrary
             "grid renderer library flag")
     replace(home,
             "    float progress = 0;\n    TempStr meta = HomeThumbnailMetaTemp(fs, &progress);\n"
+            "    if (progress > 0) {",
+            "    float progress = 0;\n    TempStr meta = HomeThumbnailMetaTemp(fs, &progress);\n"
             "    Str path = fs->filePath;\n    TempStr fileName = path::GetBaseNameTemp(path);\n"
             "    if (libraryMode) {\n"
             "        BookLibraryInfo info{};\n"
