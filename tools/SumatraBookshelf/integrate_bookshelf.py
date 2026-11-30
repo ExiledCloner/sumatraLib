@@ -146,7 +146,7 @@ static void BookLibrarySave() {
     }
     Str data = out.TakeStr();
     bool ok = file::WriteFileAtomic(path, data);
-    AutoFree freeData(data.s);
+    str::Free(data);
     if (ok) gBookLibraryLoadedSize = file::GetSize(path);
     HomePageInvalidateLayoutCache();
 }
