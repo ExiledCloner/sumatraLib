@@ -355,7 +355,7 @@ def apply(root: Path) -> None:
     replace(legacy_sumatra,
             "    bool skipHistory = transient || args->skipHistory || (win->CurrentTab() && win->CurrentTab()->skipHistory);\n",
             "    bool skipHistory = transient || args->skipHistory || (win->CurrentTab() && win->CurrentTab()->skipHistory);\n"
-            "    if (!skipHistory) BookLibraryRecordOpened(fullPath, args->ctrl, win);\n",
+            "    if (!skipHistory) BookLibraryRecordOpened(fullPath, currTab->ctrl, win);\n",
             "record non-transient opens independent from Recent Files")
 
     replace(home, "    HomeSelection selection;\n    // entry the mouse is on, -1 for none.",
