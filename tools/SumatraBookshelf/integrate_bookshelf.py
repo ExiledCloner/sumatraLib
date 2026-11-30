@@ -325,6 +325,8 @@ def apply(root: Path) -> None:
     replace(common_h, "void EnsureTipsParsed();\n",
             "void EnsureTipsParsed();\n" + API + "\n", "Bookshelf API")
     insert(common_cpp, "int CountHomePageFiles() {", MODEL, "Bookshelf model")
+    replace(common_cpp, '#include "DocController.h"\n',
+            '#include "DocController.h"\n#include "DocProperties.h"\n', "document metadata enum include")
 
     replace(sumatra_common, '#include "HomePage.h"\n',
             '#include "HomePage.h"\n#include "HomePageCommon.h"\n', "thumbnail API include")
