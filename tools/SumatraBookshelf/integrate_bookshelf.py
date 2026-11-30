@@ -46,6 +46,7 @@ void BookLibraryCollectFiles(Str searchQuery, Vec<FileState*>& files, StrVec& fi
 bool BookLibraryGetInfo(Str path, BookLibraryInfo* out);
 FileState* BookLibraryFindState(Str path);
 void BookLibraryRecordOpened(Str path, DocController* ctrl, MainWindow* win);
+int BookLibraryScanFolder(Str folder);
 '''
 
 MODEL = r'''
@@ -82,7 +83,22 @@ static TempStr BookLibraryNowTemp() {
 static bool BookLibraryTakeField(Str* row, Str* field) {
     int p = str::IndexOfChar(*row, kBookLibrarySep);
     if (p < 0) return false;
-    *field = Str(row->s, p);
+    char* src = (char*)row->s;
+    int out = 0;
+    for (int i = 0; i < p; i++) {
+        char ch = src[i];
+        if (ch == '\\' && i + 1 < p) {
+            char next = src[i + 1];
+            if (next == 'n') { ch = '\n'; i++; }
+            else if (next == 'r') { ch = '\r'; i++; }
+            else if (next == '\\') { ch = '\\'; i++; }
+            else if (next == 'x' && i + 3 < p && src[i + 2] == '1' && src[i + 3] == 'f') {
+                ch = kBookLibrarySep; i += 3;
+            }
+        }
+        src[out++] = ch;
+    }
+    *field = Str(src, out);
     *row = Str(row->s + p + 1, row->len - p - 1);
     return true;
 }
@@ -90,8 +106,11 @@ static bool BookLibraryTakeField(Str* row, Str* field) {
 static void BookLibraryAppendField(str::Builder& out, Str value) {
     for (int i = 0; i < len(value); i++) {
         char ch = value.s[i];
-        if (ch == kBookLibrarySep || ch == '\r' || ch == '\n') ch = ' ';
-        out.Append(Str(&ch, 1));
+        if (ch == '\\') out.Append(StrL("\\\\"));
+        else if (ch == '\n') out.Append(StrL("\\n"));
+        else if (ch == '\r') out.Append(StrL("\\r"));
+        else if (ch == kBookLibrarySep) out.Append(StrL("\\x1f"));
+        else out.Append(Str(&ch, 1));
     }
     out.Append(Str(&kBookLibrarySep, 1));
 }
@@ -222,6 +241,32 @@ static bool BookLibrarySupported(FileType ft) {
            ft == FileType::DjVu || ft == FileType::Xps || ft == FileType::Chm;
 }
 
+int BookLibraryScanFolder(Str folder) {
+    if (len(folder) == 0 || !CanAccessDisk() || !HasPermission(Perm::SavePreferences) ||
+        gPluginMode || !dir::Exists(folder)) return 0;
+    BookLibraryEnsureLoaded();
+    int added = 0;
+    DirIter scan(folder);
+    scan.includeFiles = true;
+    scan.includeDirs = false;
+    scan.recurse = true;
+    for (DirIterEntry* de : scan) {
+        if (!de || !de->isFile || len(de->filePath) == 0) continue;
+        FileType ft = GuessFileTypeFromName(de->filePath, true);
+        if (!BookLibrarySupported(ft) || BookLibraryIndexOf(de->filePath) >= 0) continue;
+        TempStr ext = path::GetExtTemp(de->filePath);
+        TempStr format = len(ext) > 1 ? str::DupTemp(Str(ext.s + 1, ext.len - 1)) : str::DupTemp(ext);
+        str::ToUpperInPlace(format);
+        BookLibraryUpsert(de->filePath, {}, {}, {}, {}, format, {}, {}, {}, {}, {}, {});
+        added++;
+    }
+    if (added > 0) {
+        BookLibrarySave();
+        MaybeRedrawHomePage();
+    }
+    return added;
+}
+
 void BookLibraryRecordOpened(Str path, DocController* ctrl, MainWindow* win) {
     if (!win || len(path) == 0 || !CanAccessDisk() || !HasPermission(Perm::SavePreferences) ||
         gPluginMode || !file::Exists(path) || path::GetType(path) == path::Type::Dir) return;
@@ -235,7 +280,7 @@ void BookLibraryRecordOpened(Str path, DocController* ctrl, MainWindow* win) {
         tags = str::NormalizeWSTemp(ctrl->GetPropertyTemp(DocProp::Keywords));
         publisher = str::NormalizeWSTemp(ctrl->GetPropertyTemp(DocProp::Publisher));
         published = str::NormalizeWSTemp(ctrl->GetPropertyTemp(DocProp::CreationDate));
-        description = str::NormalizeWSTemp(ctrl->GetPropertyTemp(DocProp::Subject));
+        description = ctrl->GetPropertyTemp(DocProp::Subject);
         drm = str::NormalizeWSTemp(ctrl->GetPropertyTemp(DocProp::Encryption));
         identifier = str::NormalizeWSTemp(ctrl->GetPropertyTemp(DocProp::Identifier));
     }
@@ -254,19 +299,18 @@ void BookLibraryRecordOpened(Str path, DocController* ctrl, MainWindow* win) {
 
 DRAW = r'''
 struct BookLibraryColumnRects {
-    Rect cover, title, author, language, tags, format, lastRead, publisher, published, drm, description;
+    Rect cover, title, author, language, tags, format, lastRead, publisher, published, drm;
 };
 static BookLibraryColumnRects BookLibraryColumns(Rect row) {
     BookLibraryColumnRects c{};
     int pad = DpiScale(6), gap = DpiScale(8), x = row.x + pad;
     auto next = [&](Rect* r, int w) { *r = {x, row.y, DpiScale(w), row.dy}; x += r->dx + gap; };
-    next(&c.cover,40); next(&c.title,148); next(&c.author,102); next(&c.language,58);
-    next(&c.tags,80); next(&c.format,45); next(&c.lastRead,92); next(&c.publisher,92);
-    next(&c.published,84); next(&c.drm,58);
-    c.description = {x,row.y,std::max(0,row.x+row.dx-pad-x),row.dy};
+    next(&c.cover,52); next(&c.title,190); next(&c.author,130); next(&c.language,80);
+    next(&c.tags,110); next(&c.format,65); next(&c.lastRead,118); next(&c.publisher,120);
+    next(&c.published,105); next(&c.drm,65);
     if (IsUIRtl()) {
         Rect* cols[] = {&c.cover,&c.title,&c.author,&c.language,&c.tags,&c.format,
-                        &c.lastRead,&c.publisher,&c.published,&c.drm,&c.description};
+                        &c.lastRead,&c.publisher,&c.published,&c.drm};
         for (Rect* r : cols) r->x = row.x + row.dx - (r->x-row.x) - r->dx;
     }
     return c;
@@ -279,7 +323,7 @@ static void DrawBookLibraryTableHeader(Gfx* gfx, Rect row) {
     BookLibraryColumnRects c = BookLibraryColumns(row);
     gfx->FillRect(row, ThemeControlBackgroundColor());
     gfx->DrawLine(Rect(row.x,row.y+row.dy-1,row.dx,0), ThemeEdgeColor());
-    PlatformFont* font = HomePageFont(11);
+    PlatformFont* font = HomePageFont(13);
     Color col = ThemeWindowDarkerTextColor();
     u32 fmt = BookLibraryTextFormat(IsUIRtl());
     gfx->DrawText(Tr("Title"),c.title,fmt,font,col);
@@ -291,7 +335,6 @@ static void DrawBookLibraryTableHeader(Gfx* gfx, Rect row) {
     gfx->DrawText(Tr("Publisher"),c.publisher,fmt,font,col);
     gfx->DrawText(Tr("Published on"),c.published,fmt,font,col);
     gfx->DrawText(Tr("DRM"),c.drm,fmt,font,col);
-    gfx->DrawText(Tr("Description"),c.description,fmt,font,col);
 }
 static void DrawBookLibraryListRow(Gfx* gfx, ThumbnailLayout& thumb, const StrVec& words,
                                    Vec<u8>& highlighted, PlatformFont* font, Color bg, bool rtl,
@@ -320,7 +363,6 @@ static void DrawBookLibraryListRow(Gfx* gfx, ThumbnailLayout& thumb, const StrVe
     gfx->DrawText(info.publisher,c.publisher,fmt,font,ThemeWindowDarkerTextColor());
     gfx->DrawText(info.published,c.published,fmt,font,ThemeWindowDarkerTextColor());
     gfx->DrawText(info.drm,c.drm,fmt,font,ThemeWindowDarkerTextColor());
-    gfx->DrawText(info.description,c.description,fmt,font,ThemeWindowDarkerTextColor());
 }
 '''
 
@@ -600,6 +642,159 @@ static void HomeRecentClicked(MainWindow* win, VirtMouseEvent*) { SetHomeLibrary
             "            AppendServerOnlyFiles(files, filterWords);\n"
             "        }",
             "cache compares correct data source")
+
+
+    # Larger, more legible Bookshelf rows; regular Recent rows keep their original metrics.
+    toolbar_common = root / "src/shared/ToolbarCommon.cpp"
+    svg_icons_h = root / "src/shared/SvgIcons.h"
+    svg_icons_cpp = root / "src/shared/SvgIcons.cpp"
+    commands_h = root / "src/shared/Commands.h"
+    commands_cpp = root / "src/shared/Commands.cpp"
+    commands_gen = root / "cmd/gen-commands.ts"
+
+    replace(common_cpp, '#include "base/Dict.h"\n',
+            '#include "base/Dict.h"\n#include "base/DirScan.h"\n', "directory scan support")
+
+    replace(commands_gen,
+            r'''    "CmdLocateFile", "Locate File...",
+];''',
+            r'''    "CmdLocateFile", "Locate File...",
+    "CmdBookLibraryScanFolder", "Scan and Add Folder",
+];''', "register folder scan command in generator")
+    replace(commands_h,
+            r'''    CmdLocateFile = 604,
+
+    CmdLast = 604,''',
+            r'''    CmdLocateFile = 604,
+    CmdBookLibraryScanFolder = 605,
+
+    CmdLast = 605,''', "add folder scan command id")
+    replace(commands_cpp,
+            r'''    {CmdLocateFile, "CmdLocateFile\0", StrL("Locate File...")},
+};''',
+            r'''    {CmdLocateFile, "CmdLocateFile\0", StrL("Locate File...")},
+    {CmdBookLibraryScanFolder, "CmdBookLibraryScanFolder\0", StrL("Scan and Add Folder")},
+};''', "add folder scan command name")
+
+    replace(svg_icons_h, "extern const char* gIconSearch;\n",
+            "extern const char* gIconSearch;\nextern const char* gIconFolderPlus;\n", "declare folder-plus icon")
+    replace(svg_icons_cpp,
+            "// https://github.com/tabler/tabler-icons/blob/main/icons/outline/list-search.svg",
+            r'''// https://github.com/tabler/tabler-icons/blob/main/icons/outline/folder-plus.svg
+const char* gIconFolderPlus =
+    R"(<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M3 7a2 2 0 0 1 2 -2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2H5a2 2 0 0 1 -2 -2z" />
+  <path d="M12 13h6" />
+  <path d="M15 10v6" />
+</svg>)";
+
+// https://github.com/tabler/tabler-icons/blob/main/icons/outline/list-search.svg''',
+            "define folder-plus icon")
+    replace(toolbar_common,
+            '    {gIconSearch, CmdFindFirst, TrN("Find")},\n',
+            '    {gIconSearch, CmdFindFirst, TrN("Find")},\n'
+            '    {gIconFolderPlus, CmdBookLibraryScanFolder, TrN("Scan and Add Folder")},\n',
+            "put folder scan beside Find")
+    replace(toolbar_common,
+            r'''        case CmdFindFirst:
+            // CHM has its own find bar even though NeedsFindUI() is false for
+            // it; show the Search button so it's reachable
+            return NeedsFindUI(win) || IsBrowserDocController(win->ctrl);
+        case CmdFindNext:''',
+            r'''        case CmdFindFirst:
+            // CHM has its own find bar even though NeedsFindUI() is false for
+            // it; show the Search button so it's reachable
+            return NeedsFindUI(win) || IsBrowserDocController(win->ctrl);
+        case CmdBookLibraryScanFolder:
+            return CanAccessDisk() && !gPluginMode;
+        case CmdFindNext:''', "make folder scan toolbar command visible")
+    replace(toolbar_common,
+            r'''        case PageInfoId:
+            return true;
+    }
+
+    bool remove, disable;''',
+            r'''        case PageInfoId:
+            return true;
+        case CmdBookLibraryScanFolder:
+            return CanAccessDisk() && !gPluginMode;
+    }
+
+    bool remove, disable;''', "enable folder scan without open document")
+
+    replace(legacy_sumatra,
+            r'''        case CmdLocateFile:
+            if (win->IsCurrentTabAbout()) {
+                HomePageLocateFile(win, HomePageSelectedFilePathTemp(win));
+            }
+            break;''',
+            r'''        case CmdLocateFile:
+            if (win->IsCurrentTabAbout()) {
+                HomePageLocateFile(win, HomePageSelectedFilePathTemp(win));
+            }
+            break;
+
+        case CmdBookLibraryScanFolder: {
+            if (!CanAccessDisk() || gPluginMode) break;
+            TempStr startDir = KnownFolderTemp(FOLDERID_Documents);
+            TempStr folder = AskForFolderTemp(win->hwndFrame, Tr("Select a folder to scan and add to My Books"), startDir);
+            if (len(folder) > 0) {
+                int added = BookLibraryScanFolder(folder);
+                logf("Bookshelf folder scan added %d supported files from %s\n", added, folder);
+            }
+            break;
+        }''', "wire folder selection to Bookshelf scanner")
+
+    replace(home,
+            r'''    ~HomeEntryCtrl() override;
+    void Paint(VirtPaintCtx&) override;''',
+            r'''    ~HomeEntryCtrl() override;
+    void OnGetTooltip(VirtTooltipEvent*);
+    void Paint(VirtPaintCtx&) override;''', "declare description tooltip callback")
+    replace(home,
+            r'''HomeEntryCtrl::HomeEntryCtrl() {
+    cursor = CursorId::Hand;
+}''',
+            r'''HomeEntryCtrl::HomeEntryCtrl() {
+    cursor = CursorId::Hand;
+    onGetTooltip = MkMethod1<HomeEntryCtrl, VirtTooltipEvent*, &HomeEntryCtrl::OnGetTooltip>(this);
+}
+
+void HomeEntryCtrl::OnGetTooltip(VirtTooltipEvent* ev) {
+    auto* entries = (HomeEntriesCtrl*)parent;
+    if (!entries || !entries->libraryMode) return;
+    BookLibraryInfo info{};
+    if (BookLibraryGetInfo(filePath, &info) && len(info.description) > 0)
+        ev->tip = str::DupTemp(info.description);
+}''', "show multiline description only on hover")
+    replace(home,
+            r'''    PlatformFont* fontText = HomePageFont(13);
+    Color backgroundColor = ThemeMainWindowBackgroundColor();''',
+            r'''    PlatformFont* fontText = HomePageFont(entries->libraryMode ? 15 : 13);
+    Color backgroundColor = ThemeMainWindowBackgroundColor();''', "increase Bookshelf row font size")
+
+    # Use larger row/cover geometry only while the My Books list is active.
+    replace(home,
+            r'''    int libraryHeaderDy = (libraryMode && showList) ? DpiScale(30) : 0;
+    // Leave room above the first row''',
+            r'''    int libraryHeaderDy = (libraryMode && showList) ? DpiScale(40) : 0;
+    int libraryRowDy = (libraryMode && showList) ? DpiScale(68) : kHomeListRowDy;
+    int libraryThumbDx = (libraryMode && showList) ? DpiScale(48) : kHomeListThumbDx;
+    int libraryThumbDy = (libraryMode && showList) ? DpiScale(62) : kHomeListThumbDy;
+    // Leave room above the first row''', "enlarge Bookshelf row geometry")
+    replace(home, "thumbsContentDy = (nFiles * kHomeListRowDy) + libraryHeaderDy;",
+            "thumbsContentDy = (nFiles * libraryRowDy) + libraryHeaderDy;",
+            "update Bookshelf scroll extent")
+    replace(home, "int listPrefetchY = kHomeListRowDy;",
+            "int listPrefetchY = libraryRowDy;", "update Bookshelf row prefetch")
+    replace(home,
+            "Rect rcRow(listX, ptOff.y + (row * kHomeListRowDy), thumbsContentWidth, kHomeListRowDy);",
+            "Rect rcRow(listX, ptOff.y + (row * libraryRowDy), thumbsContentWidth, libraryRowDy);",
+            "position enlarged Bookshelf rows")
+    replace(home,
+            "Rect rcThumb(rcRow.x, rcRow.y + ((rcRow.dy - kHomeListThumbDy) / 2), kHomeListThumbDx, kHomeListThumbDy);",
+            "Rect rcThumb(rcRow.x, rcRow.y + ((rcRow.dy - libraryThumbDy) / 2), libraryThumbDx, libraryThumbDy);",
+            "enlarge Bookshelf cover thumbnails")
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
