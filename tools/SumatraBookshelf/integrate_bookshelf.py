@@ -585,9 +585,14 @@ def main() -> int:
     root = p.parse_args().source.resolve()
     if not (root / "premake5.lua").is_file() or not (root / ".git").exists():
         p.error("source must be a SumatraPDF Git checkout")
-    rev = subprocess.check_output(["git","-C",str(root),"rev-parse","HEAD"], text=True).strip()
-    if rev != REV:
-        raise RuntimeError(f"Expected upstream {REV}, got {rev}; update anchors deliberately.")
+    try:
+        subprocess.check_call(
+            ["git", "-C", str(root), "merge-base", "--is-ancestor", REV, "HEAD"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+    except subprocess.CalledProcessError:
+        rev = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+        raise RuntimeError(f"Expected pinned upstream {REV} in branch ancestry; HEAD is {rev}.")
     apply(root)
     print("Applied native My Books catalogue. Recently Opened remains separate.")
     return 0
