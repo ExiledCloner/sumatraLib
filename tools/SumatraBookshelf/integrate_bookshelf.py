@@ -9,9 +9,14 @@ REV = "a771059537f93b8a89755aa96dabd3980c04b5c2"
 
 def replace(path: Path, old: str, new: str, label: str) -> None:
     src = path.read_text(encoding="utf-8")
-    if new in src:
-        return
     n = src.count(old)
+    if n == 0:
+        # Idempotency must test the complete replacement, not substring
+        # containment: some intended replacements shorten an existing block.
+        # A substring check incorrectly treated those as already applied.
+        if src.count(new) == 1:
+            return
+        raise RuntimeError(f"{label}: expected one anchor in {path}, found 0")
     if n != 1:
         raise RuntimeError(f"{label}: expected one anchor in {path}, found {n}")
     path.write_text(src.replace(old, new, 1), encoding="utf-8", newline="")
@@ -144,7 +149,7 @@ static void BookLibrarySave() {
     }
     Str data = out.TakeStr();
     bool ok = file::WriteFileAtomic(path, data);
-    str::Free(data.s);
+    AutoFree freeData(data.s);
     if (ok) gBookLibraryLoadedSize = file::GetSize(path);
     HomePageInvalidateLayoutCache();
 }
