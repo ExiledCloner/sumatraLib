@@ -343,14 +343,14 @@ def apply(root: Path) -> None:
             "        if (fs) { SetThumbnail(fs, d->bmp); d->bmp = nullptr; MaybeRedrawHomePage(); }\n"
             "        else { FreePixmap(d->bmp); d->bmp = nullptr; }",
             "attach thumbnail to matching catalogue state")
-    replace(legacy_sumatra, '#include "HomePage.h"\\n',
-            '#include "HomePage.h"\\n#include "HomePageCommon.h"\\n',
+    replace(legacy_sumatra, '#include "HomePage.h"\n',
+            '#include "HomePage.h"\n#include "HomePageCommon.h"\n',
             "Bookshelf API declaration in document-open handler")
     replace(legacy_sumatra,
-            "    if (SettingsRememberOpenedFiles() && !skipHistory) {\n        ReportIf(!str::Eq(fullPath, path));",
-            "    if (currTab->ctrl) BookLibraryRecordOpened(fullPath, currTab->ctrl, win);\n"
-            "    if (SettingsRememberOpenedFiles() && !skipHistory) {\n        ReportIf(!str::Eq(fullPath, path));",
-            "record opens independent from Recent Files")
+            "    bool skipHistory = transient || args->skipHistory || (win->CurrentTab() && win->CurrentTab()->skipHistory);\n",
+            "    bool skipHistory = transient || args->skipHistory || (win->CurrentTab() && win->CurrentTab()->skipHistory);\n"
+            "    if (!skipHistory) BookLibraryRecordOpened(fullPath, args->ctrl, win);\n",
+            "record non-transient opens independent from Recent Files")
 
     replace(home, "    HomeSelection selection;\n    // entry the mouse is on, -1 for none.",
             "    HomeSelection selection;\n    bool libraryMode = true;\n    // entry the mouse is on, -1 for none.", "HomeEntries Bookshelf mode")
