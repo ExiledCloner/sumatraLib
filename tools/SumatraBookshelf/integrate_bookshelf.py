@@ -18,7 +18,14 @@ def replace(path: Path, old: str, new: str, label: str) -> None:
 
 def insert(path: Path, anchor: str, block: str, label: str) -> None:
     src = path.read_text(encoding="utf-8")
-    if block.splitlines()[0] in src:
+    lines = block.strip().splitlines()
+    if not lines:
+        raise ValueError(f"{label}: refusing to insert an empty block")
+    # Blocks are authored with a leading newline for readable source layout.
+    # splitlines()[0] would therefore be "", which matches every file and
+    # silently skipped every insertion (model, table helpers and tab handlers).
+    sentinel = lines[0].strip()
+    if sentinel in src:
         return
     n = src.count(anchor)
     if n != 1:
