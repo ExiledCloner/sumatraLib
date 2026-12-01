@@ -249,6 +249,15 @@ static bool BookLibrarySupported(FileType ft) {
            ft == FileType::Cbr || ft == FileType::Cb7 || ft == FileType::Cbt ||
            ft == FileType::DjVu || ft == FileType::Xps || ft == FileType::Chm;
 }
+static void BookLibraryEnsureFullPageThumbnail(MainWindow* win, FileState* fs) {
+    if (!win || !fs) return;
+    // Older builds stored the top strip of a page in a landscape thumbnail.
+    // Remove that cache entry so this catalogue row can receive a full cover.
+    Pixmap* oldThumb = LoadThumbnail(fs);
+    if (oldThumb && oldThumb->width > kThumbnailFullDx) RemoveThumbnail(fs);
+    CreateThumbnailForFile(win, fs, true);
+}
+
 
 int BookLibraryScanFolder(Str folder, MainWindow* win) {
     if (!win || len(folder) == 0 || !CanAccessDisk() || !HasPermission(Perm::SavePreferences) ||
@@ -271,7 +280,7 @@ int BookLibraryScanFolder(Str folder, MainWindow* win) {
             : BookLibraryUpsert(de->filePath, {}, {}, {}, {}, format, {}, {}, {}, {}, {}, {});
         if (existing < 0) added++;
         // Also backfill covers for books discovered by an earlier scan.
-        if (e) CreateThumbnailForFile(win, e->fs, true);
+        if (e) BookLibraryEnsureFullPageThumbnail(win, e->fs);
     }
     if (added > 0) {
         BookLibrarySave();
@@ -306,7 +315,7 @@ void BookLibraryRecordOpened(Str path, DocController* ctrl, MainWindow* win) {
                                            description, drm, identifier);
     if (e && ctrl) e->fs->pageCount = ctrl->PageCount();
     BookLibrarySave();
-    if (e) CreateThumbnailForFile(win, e->fs, true);
+    if (e) BookLibraryEnsureFullPageThumbnail(win, e->fs);
     MaybeRedrawHomePage();
 }
 '''
@@ -395,6 +404,7 @@ def apply(root: Path) -> None:
     common_cpp = root / "src/shared/HomePageCommon.cpp"
     sumatra_common = root / "src/shared/SumatraPDFCommon.cpp"
     sumatra_common_h = root / "src/shared/SumatraPDFCommon.h"
+    thumbnail_common_cpp = root / "src/shared/FileThumbnailsCommon.cpp"
     legacy_sumatra = root / "src/SumatraPDF.cpp"
     home = root / "src/HomePage.cpp"
 
@@ -402,7 +412,7 @@ def apply(root: Path) -> None:
             "void EnsureTipsParsed();\n" + API + "\n", "Bookshelf API")
     insert(common_cpp, "int CountHomePageFiles() {", MODEL, "Bookshelf model")
     replace(common_cpp, '#include "DocController.h"\n',
-            '#include "DocController.h"\n#include "DocProperties.h"\n', "document metadata enum include")
+            '#include "DocController.h"\n#include "DocProperties.h"\n#include "FileThumbnails.h"\n', "document metadata enum include")
 
     replace(sumatra_common, '#include "HomePage.h"\n',
             '#include "HomePage.h"\n#include "HomePageCommon.h"\n', "thumbnail API include")
@@ -430,9 +440,21 @@ def apply(root: Path) -> None:
             "static Pixmap* RenderEngineThumbnail(EngineBase* engine, bool fullPage = false) {",
             "allow full-page thumbnail rendering")
     replace(sumatra_common,
+            "    RectF pageRect = engine->Transform(pageRect, 1, 1.0f, 0);\n    Size frame = ThumbnailFrameSize();",
+            "    RectF pageRect = engine->Transform(pageRect, 1, 1.0f, 0);\n    Size frame = fullPage ? Size(kThumbnailFullDx, kThumbnailFullDy) : ThumbnailFrameSize();",
+            "use portrait frame for full-page catalogue covers")
+
+    replace(sumatra_common,
             "    if (ThumbnailsAreFullPage()) {\n        zoom = std::min(zoom, (float)frame.dy / pageRect.dy);",
             "    if (fullPage || ThumbnailsAreFullPage()) {\n        zoom = std::min(zoom, (float)frame.dy / pageRect.dy);",
             "don't crop Bookshelf covers")
+    replace(thumbnail_common_cpp,
+            "    if (ThumbnailsAreFullPage()) {\n        return sz.dx <= kThumbnailFullDx && sz.dy <= kThumbnailFullDy;\n    }\n    return sz.dx == kThumbnailLegacyDx && sz.dy <= kThumbnailLegacyDy;",
+            "    if (ThumbnailsAreFullPage()) {\n        return sz.dx <= kThumbnailFullDx && sz.dy <= kThumbnailFullDy;\n    }\n"
+            "    return (sz.dx == kThumbnailLegacyDx && sz.dy <= kThumbnailLegacyDy) ||\n"
+            "           (sz.dx <= kThumbnailFullDx && sz.dy <= kThumbnailFullDy);",
+            "keep full-page catalogue covers valid in legacy mode")
+
     replace(sumatra_common,
             "void CreateThumbnailForFile(MainWindow* win, FileState* ds) {",
             "void CreateThumbnailForFile(MainWindow* win, FileState* ds, bool fullPage) {",
