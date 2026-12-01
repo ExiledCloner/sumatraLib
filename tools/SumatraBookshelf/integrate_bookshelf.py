@@ -472,8 +472,8 @@ def apply(root: Path) -> None:
             "    d->engine = engine;\n    d->fullPage = fullPage;\n    d->fileEBookUI = CopyFileEBookUI(ds->eBookUI);",
             "store full-page flag in worker data")
     replace(sumatra_common,
-            "    Pixmap* bmp = RenderEngineThumbnail(engine);\n    engine->Release();",
-            "    Pixmap* bmp = RenderEngineThumbnail(engine, d->fullPage);\n    engine->Release();",
+            "    if (!engine) {\n        return nullptr;\n    }\n    Pixmap* bmp = RenderEngineThumbnail(engine);\n    engine->Release();\n    d->engine = nullptr;",
+            "    if (!engine) {\n        return nullptr;\n    }\n    Pixmap* bmp = RenderEngineThumbnail(engine, d->fullPage);\n    engine->Release();\n    d->engine = nullptr;",
             "render catalogue full-page image")
     replace(sumatra_common,
             "        FileState* fs = FileHistoryFindByPath(d->filePath);\n        SetThumbnail(fs, d->bmp);",
