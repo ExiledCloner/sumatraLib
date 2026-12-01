@@ -262,13 +262,16 @@ int BookLibraryScanFolder(Str folder, MainWindow* win) {
     for (DirIterEntry* de : scan) {
         if (!de || !de->isFile || len(de->filePath) == 0) continue;
         FileType ft = GuessFileTypeFromName(de->filePath, true);
-        if (!BookLibrarySupported(ft) || BookLibraryIndexOf(de->filePath) >= 0) continue;
+        if (!BookLibrarySupported(ft)) continue;
+        int existing = BookLibraryIndexOf(de->filePath);
         TempStr ext = path::GetExtTemp(de->filePath);
         TempStr format = len(ext) > 1 ? str::DupTemp(Str(ext.s + 1, ext.len - 1)) : str::DupTemp(ext);
         str::ToUpperInPlace(format);
-        BookLibraryEntry* e = BookLibraryUpsert(de->filePath, {}, {}, {}, {}, format, {}, {}, {}, {}, {}, {});
+        BookLibraryEntry* e = existing >= 0 ? &gBookLibrary[existing]
+            : BookLibraryUpsert(de->filePath, {}, {}, {}, {}, format, {}, {}, {}, {}, {}, {});
+        if (existing < 0) added++;
+        // Also backfill covers for books discovered by an earlier scan.
         if (e) CreateThumbnailForFile(win, e->fs, true);
-        added++;
     }
     if (added > 0) {
         BookLibrarySave();
@@ -413,9 +416,11 @@ def apply(root: Path) -> None:
             "expose full-page thumbnail option")
 
     replace(sumatra_common,
+            "    int idx = VecFind(list, ds);\n    if (idx < 0) {\n        return false;\n    }\n\n    if (HasThumbnail(ds)) {",
             "    bool libraryEntry = BookLibraryFindState(ds->filePath) == ds;\n"
             "    int idx = libraryEntry ? 0 : VecFind(list, ds);\n"
             "    if (!libraryEntry && idx < 0) return false;\n\n    if (HasThumbnail(ds)) {",
+            "allow catalogue thumbnails outside FileHistory")
     replace(sumatra_common,
             "static void CreateThumbnailFromFileAsync(FileState* ds, EngineBase* engine);",
             "static void CreateThumbnailFromFileAsync(FileState* ds, EngineBase* engine, bool fullPage);",
@@ -449,21 +454,12 @@ def apply(root: Path) -> None:
             "    Pixmap* bmp = RenderEngineThumbnail(engine, d->fullPage);\n    engine->Release();",
             "render catalogue full-page image")
     replace(sumatra_common,
-            "        FileState* fs = FileHistoryFindByPath(d->filePath);\n        if (!fs) fs = BookLibraryFindState(d->filePath);",
-            "        FileState* fs = BookLibraryFindState(d->filePath);\n        if (!fs) fs = FileHistoryFindByPath(d->filePath);",
-            "prefer Bookshelf state when completing thumbnail")
-
-            "    bool libraryEntry = BookLibraryFindState(ds->filePath) == ds;\n"
-            "    int idx = libraryEntry ? 0 : VecFind(list, ds);\n"
-            "    if (!libraryEntry && idx < 0) return false;\n\n    if (HasThumbnail(ds)) {",
-            "allow catalogue thumbnails outside FileHistory")
-    replace(sumatra_common,
             "        FileState* fs = FileHistoryFindByPath(d->filePath);\n        SetThumbnail(fs, d->bmp);",
-            "        FileState* fs = FileHistoryFindByPath(d->filePath);\n"
-            "        if (!fs) fs = BookLibraryFindState(d->filePath);\n"
+            "        FileState* fs = BookLibraryFindState(d->filePath);\n"
+            "        if (!fs) fs = FileHistoryFindByPath(d->filePath);\n"
             "        if (fs) { SetThumbnail(fs, d->bmp); d->bmp = nullptr; MaybeRedrawHomePage(); }\n"
             "        else { FreePixmap(d->bmp); d->bmp = nullptr; }",
-            "attach thumbnail to matching catalogue state")
+            "attach completed thumbnail to Bookshelf state")
     insert(legacy_sumatra, '#include "HomePage.h"', '#include "HomePageCommon.h"',
            "Bookshelf API declaration in document-open handler")
     replace(legacy_sumatra,
