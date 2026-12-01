@@ -440,7 +440,7 @@ def apply(root: Path) -> None:
             "static Pixmap* RenderEngineThumbnail(EngineBase* engine, bool fullPage = false) {",
             "allow full-page thumbnail rendering")
     replace(sumatra_common,
-            "    RectF pageRect = engine->Transform(pageRect, 1, 1.0f, 0);\n    Size frame = ThumbnailFrameSize();",
+            "    pageRect = engine->Transform(pageRect, 1, 1.0f, 0);\n    Size frame = ThumbnailFrameSize();",
             "    RectF pageRect = engine->Transform(pageRect, 1, 1.0f, 0);\n    Size frame = fullPage ? Size(kThumbnailFullDx, kThumbnailFullDy) : ThumbnailFrameSize();",
             "use portrait frame for full-page catalogue covers")
 
