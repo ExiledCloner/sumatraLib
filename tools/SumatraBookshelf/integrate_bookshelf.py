@@ -46,7 +46,7 @@ void BookLibraryCollectFiles(Str searchQuery, Vec<FileState*>& files, StrVec& fi
 bool BookLibraryGetInfo(Str path, BookLibraryInfo* out);
 FileState* BookLibraryFindState(Str path);
 void BookLibraryRecordOpened(Str path, DocController* ctrl, MainWindow* win);
-int BookLibraryScanFolder(Str folder);
+int BookLibraryScanFolder(Str folder, MainWindow* win);
 '''
 
 MODEL = r'''
@@ -250,8 +250,8 @@ static bool BookLibrarySupported(FileType ft) {
            ft == FileType::DjVu || ft == FileType::Xps || ft == FileType::Chm;
 }
 
-int BookLibraryScanFolder(Str folder) {
-    if (len(folder) == 0 || !CanAccessDisk() || !HasPermission(Perm::SavePreferences) ||
+int BookLibraryScanFolder(Str folder, MainWindow* win) {
+    if (!win || len(folder) == 0 || !CanAccessDisk() || !HasPermission(Perm::SavePreferences) ||
         gPluginMode || !dir::Exists(folder)) return 0;
     BookLibraryEnsureLoaded();
     int added = 0;
@@ -266,7 +266,8 @@ int BookLibraryScanFolder(Str folder) {
         TempStr ext = path::GetExtTemp(de->filePath);
         TempStr format = len(ext) > 1 ? str::DupTemp(Str(ext.s + 1, ext.len - 1)) : str::DupTemp(ext);
         str::ToUpperInPlace(format);
-        BookLibraryUpsert(de->filePath, {}, {}, {}, {}, format, {}, {}, {}, {}, {}, {});
+        BookLibraryEntry* e = BookLibraryUpsert(de->filePath, {}, {}, {}, {}, format, {}, {}, {}, {}, {}, {});
+        if (e) CreateThumbnailForFile(win, e->fs, true);
         added++;
     }
     if (added > 0) {
@@ -302,7 +303,7 @@ void BookLibraryRecordOpened(Str path, DocController* ctrl, MainWindow* win) {
                                            description, drm, identifier);
     if (e && ctrl) e->fs->pageCount = ctrl->PageCount();
     BookLibrarySave();
-    if (e) CreateThumbnailForFile(win, e->fs);
+    if (e) CreateThumbnailForFile(win, e->fs, true);
     MaybeRedrawHomePage();
 }
 '''
@@ -390,6 +391,7 @@ def apply(root: Path) -> None:
     common_h = root / "src/shared/HomePageCommon.h"
     common_cpp = root / "src/shared/HomePageCommon.cpp"
     sumatra_common = root / "src/shared/SumatraPDFCommon.cpp"
+    sumatra_common_h = root / "src/shared/SumatraPDFCommon.h"
     legacy_sumatra = root / "src/SumatraPDF.cpp"
     home = root / "src/HomePage.cpp"
 
@@ -401,8 +403,56 @@ def apply(root: Path) -> None:
 
     replace(sumatra_common, '#include "HomePage.h"\n',
             '#include "HomePage.h"\n#include "HomePageCommon.h"\n', "thumbnail API include")
+    replace(sumatra_common_h,
+            "    EngineBase* engine = nullptr;\n    Pixmap* bmp = nullptr;",
+            "    EngineBase* engine = nullptr;\n    Pixmap* bmp = nullptr;\n    bool fullPage = false;",
+            "carry full-page flag through thumbnail worker")
+    replace(sumatra_common_h,
+            "void CreateThumbnailForFile(MainWindow* win, FileState* ds);",
+            "void CreateThumbnailForFile(MainWindow* win, FileState* ds, bool fullPage = false);",
+            "expose full-page thumbnail option")
+
     replace(sumatra_common,
-            "    int idx = VecFind(list, ds);\n    if (idx < 0) {\n        return false;\n    }\n\n    if (HasThumbnail(ds)) {",
+            "    bool libraryEntry = BookLibraryFindState(ds->filePath) == ds;\n"
+            "    int idx = libraryEntry ? 0 : VecFind(list, ds);\n"
+            "    if (!libraryEntry && idx < 0) return false;\n\n    if (HasThumbnail(ds)) {",
+    replace(sumatra_common,
+            "static void CreateThumbnailFromFileAsync(FileState* ds, EngineBase* engine);",
+            "static void CreateThumbnailFromFileAsync(FileState* ds, EngineBase* engine, bool fullPage);",
+            "forward full-page option through thumbnail async path")
+    replace(sumatra_common,
+            "static Pixmap* RenderEngineThumbnail(EngineBase* engine) {",
+            "static Pixmap* RenderEngineThumbnail(EngineBase* engine, bool fullPage = false) {",
+            "allow full-page thumbnail rendering")
+    replace(sumatra_common,
+            "    if (ThumbnailsAreFullPage()) {\n        zoom = std::min(zoom, (float)frame.dy / pageRect.dy);",
+            "    if (fullPage || ThumbnailsAreFullPage()) {\n        zoom = std::min(zoom, (float)frame.dy / pageRect.dy);",
+            "don't crop Bookshelf covers")
+    replace(sumatra_common,
+            "void CreateThumbnailForFile(MainWindow* win, FileState* ds) {",
+            "void CreateThumbnailForFile(MainWindow* win, FileState* ds, bool fullPage) {",
+            "accept full-page thumbnail option")
+    replace(sumatra_common,
+            "    CreateThumbnailFromFileAsync(ds, shared);",
+            "    CreateThumbnailFromFileAsync(ds, shared, fullPage);",
+            "pass full-page option to thumbnail async job")
+    replace(sumatra_common,
+            "static void CreateThumbnailFromFileAsync(FileState* ds, EngineBase* engine) {",
+            "static void CreateThumbnailFromFileAsync(FileState* ds, EngineBase* engine, bool fullPage) {",
+            "accept full-page async flag")
+    replace(sumatra_common,
+            "    d->engine = engine;\n    d->fileEBookUI = CopyFileEBookUI(ds->eBookUI);",
+            "    d->engine = engine;\n    d->fullPage = fullPage;\n    d->fileEBookUI = CopyFileEBookUI(ds->eBookUI);",
+            "store full-page flag in worker data")
+    replace(sumatra_common,
+            "    Pixmap* bmp = RenderEngineThumbnail(engine);\n    engine->Release();",
+            "    Pixmap* bmp = RenderEngineThumbnail(engine, d->fullPage);\n    engine->Release();",
+            "render catalogue full-page image")
+    replace(sumatra_common,
+            "        FileState* fs = FileHistoryFindByPath(d->filePath);\n        if (!fs) fs = BookLibraryFindState(d->filePath);",
+            "        FileState* fs = BookLibraryFindState(d->filePath);\n        if (!fs) fs = FileHistoryFindByPath(d->filePath);",
+            "prefer Bookshelf state when completing thumbnail")
+
             "    bool libraryEntry = BookLibraryFindState(ds->filePath) == ds;\n"
             "    int idx = libraryEntry ? 0 : VecFind(list, ds);\n"
             "    if (!libraryEntry && idx < 0) return false;\n\n    if (HasThumbnail(ds)) {",
@@ -814,7 +864,7 @@ const char* gIconFolderPlus =
             TempStr startDir = KnownFolderTemp(FOLDERID_Documents);
             TempStr folder = AskForFolderTemp(win->hwndFrame, Tr("Select a folder to scan and add to My Books"), startDir);
             if (len(folder) > 0) {
-                int added = BookLibraryScanFolder(folder);
+                int added = BookLibraryScanFolder(folder, win);
                 logf("Bookshelf folder scan added %d supported files from %s\n", added, folder);
             }
             break;
