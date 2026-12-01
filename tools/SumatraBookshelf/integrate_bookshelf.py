@@ -441,7 +441,7 @@ def apply(root: Path) -> None:
             "allow full-page thumbnail rendering")
     replace(sumatra_common,
             "    pageRect = engine->Transform(pageRect, 1, 1.0f, 0);\n    Size frame = ThumbnailFrameSize();",
-            "    RectF pageRect = engine->Transform(pageRect, 1, 1.0f, 0);\n    Size frame = fullPage ? Size(kThumbnailFullDx, kThumbnailFullDy) : ThumbnailFrameSize();",
+            "    pageRect = engine->Transform(pageRect, 1, 1.0f, 0);\n    Size frame = fullPage ? Size(kThumbnailFullDx, kThumbnailFullDy) : ThumbnailFrameSize();",
             "use portrait frame for full-page catalogue covers")
 
     replace(sumatra_common,
