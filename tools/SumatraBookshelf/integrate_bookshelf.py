@@ -249,13 +249,17 @@ static bool BookLibrarySupported(FileType ft) {
            ft == FileType::Cbr || ft == FileType::Cb7 || ft == FileType::Cbt ||
            ft == FileType::DjVu || ft == FileType::Xps || ft == FileType::Chm;
 }
-static void BookLibraryEnsureFullPageThumbnail(MainWindow* win, FileState* fs) {
-    if (!win || !fs) return;
-    // Older builds stored the top strip of a page in a landscape thumbnail.
-    // Remove that cache entry so this catalogue row can receive a full cover.
+static void BookLibraryPrepareFullPageThumbnail(FileState* fs) {
+    if (!fs) return;
     Pixmap* oldThumb = LoadThumbnail(fs);
-    if (oldThumb && oldThumb->width > kThumbnailFullDx) RemoveThumbnail(fs);
-    CreateThumbnailForFile(win, fs, true);
+    bool valid = oldThumb && HasThumbnail(fs);
+    // Older builds stored the top strip of a page in a landscape thumbnail.
+    // Also remove stale thumbnails so the missing-thumbnail queue won't mistake
+    // an old cache file for a current full-page cover.
+    if (!valid || oldThumb->width > kThumbnailFullDx) {
+        if (fs->thumbnail) RemoveThumbnail(fs);
+        else DeleteThumbnailForFile(fs->filePath);
+    }
 }
 
 
@@ -280,12 +284,12 @@ int BookLibraryScanFolder(Str folder, MainWindow* win) {
             : BookLibraryUpsert(de->filePath, {}, {}, {}, {}, format, {}, {}, {}, {}, {}, {});
         if (existing < 0) added++;
         // Also backfill covers for books discovered by an earlier scan.
-        if (e) BookLibraryEnsureFullPageThumbnail(win, e->fs);
+        if (e) BookLibraryPrepareFullPageThumbnail(e->fs);
     }
-    if (added > 0) {
-        BookLibrarySave();
-        MaybeRedrawHomePage();
-    }
+    if (added > 0) BookLibrarySave();
+    MaybeRedrawHomePage();
+    // One sequential worker queue handles all missing catalogue covers.
+    RegenerateMissingThumbnails();
     return added;
 }
 
@@ -315,7 +319,7 @@ void BookLibraryRecordOpened(Str path, DocController* ctrl, MainWindow* win) {
                                            description, drm, identifier);
     if (e && ctrl) e->fs->pageCount = ctrl->PageCount();
     BookLibrarySave();
-    if (e) BookLibraryEnsureFullPageThumbnail(win, e->fs);
+    if (e) { BookLibraryPrepareFullPageThumbnail(e->fs); CreateThumbnailForFile(win, e->fs, true); }
     MaybeRedrawHomePage();
 }
 '''
@@ -431,6 +435,38 @@ def apply(root: Path) -> None:
             "    int idx = libraryEntry ? 0 : VecFind(list, ds);\n"
             "    if (!libraryEntry && idx < 0) return false;\n\n    if (HasThumbnail(ds)) {",
             "allow catalogue thumbnails outside FileHistory")
+
+    replace(sumatra_common,
+            "        VecAppend(data->files, NewThumbnailData(fs));\n"
+            "    }\n"
+            "    return data;",
+            "        VecAppend(data->files, NewThumbnailData(fs));\n"
+            "    }\n"
+            "    Vec<FileState*> libraryFiles;\n"
+            "    StrVec unusedWords;\n"
+            "    BookLibraryCollectFiles({}, libraryFiles, unusedWords);\n"
+            "    for (FileState* fs : libraryFiles) {\n"
+            "        if (!fs || len(fs->filePath) == 0) continue;\n"
+            "        bool openElsewhere = which == ThumbnailsToMake::Missing && gSettings->showStartPage &&\n"
+            "                             FindMainWindowByFile(fs->filePath, false) != nullptr;\n"
+            "        if (openElsewhere) continue;\n"
+            "        bool found = false;\n"
+            "        for (CreateThumbnailFromFileData* item : data->files) {\n"
+            "            if (str::EqI(item->filePath, fs->filePath)) {\n"
+            "                item->fullPage = true;\n"
+            "                found = true;\n"
+            "                break;\n"
+            "            }\n"
+            "        }\n"
+            "        if (!found) {\n"
+            "            CreateThumbnailFromFileData* item = NewThumbnailData(fs);\n"
+            "            item->fullPage = true;\n"
+            "            VecAppend(data->files, item);\n"
+            "        }\n"
+            "    }\n"
+            "    return data;",
+            "include Bookshelf covers in sequential thumbnail queue")
+
     replace(sumatra_common,
             "static void CreateThumbnailFromFileAsync(FileState* ds, EngineBase* engine);",
             "static void CreateThumbnailFromFileAsync(FileState* ds, EngineBase* engine, bool fullPage);",
