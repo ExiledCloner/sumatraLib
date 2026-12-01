@@ -309,19 +309,32 @@ void BookLibraryRecordOpened(Str path, DocController* ctrl, MainWindow* win) {
 
 DRAW = r'''
 struct BookLibraryColumnRects {
-    Rect cover, title, author, language, tags, format, lastRead, publisher, published, drm;
+    Rect cover, title, author, tags, format, lastRead;
 };
 static BookLibraryColumnRects BookLibraryColumns(Rect row) {
     BookLibraryColumnRects c{};
-    int pad = DpiScale(6), gap = DpiScale(8), x = row.x + pad;
-    auto next = [&](Rect* r, int w) { *r = {x, row.y, DpiScale(w), row.dy}; x += r->dx + gap; };
-    next(&c.cover,52); next(&c.title,190); next(&c.author,130); next(&c.language,80);
-    next(&c.tags,110); next(&c.format,65); next(&c.lastRead,118); next(&c.publisher,120);
-    next(&c.published,105); next(&c.drm,65);
+    int pad = DpiScale(6), gap = DpiScale(8);
+    int coverWidth = DpiScale(118);
+    int available = std::max(0, row.dx - (2 * pad) - coverWidth - (6 * gap));
+    int titleWidth = (available * 22) / 100;
+    int authorWidth = (available * 18) / 100;
+    int tagsWidth = (available * 21) / 100;
+    int formatWidth = (available * 14) / 100;
+    int lastReadWidth = available - titleWidth - authorWidth - tagsWidth - formatWidth;
+    int x = row.x + pad;
+    auto next = [&](Rect* r, int w) {
+        *r = {x, row.y, w, row.dy};
+        x += r->dx + gap;
+    };
+    next(&c.cover, coverWidth);
+    next(&c.title, titleWidth);
+    next(&c.author, authorWidth);
+    next(&c.tags, tagsWidth);
+    next(&c.format, formatWidth);
+    next(&c.lastRead, lastReadWidth);
     if (IsUIRtl()) {
-        Rect* cols[] = {&c.cover,&c.title,&c.author,&c.language,&c.tags,&c.format,
-                        &c.lastRead,&c.publisher,&c.published,&c.drm};
-        for (Rect* r : cols) r->x = row.x + row.dx - (r->x-row.x) - r->dx;
+        Rect* cols[] = {&c.cover, &c.title, &c.author, &c.tags, &c.format, &c.lastRead};
+        for (Rect* r : cols) r->x = row.x + row.dx - (r->x - row.x) - r->dx;
     }
     return c;
 }
@@ -332,19 +345,15 @@ static void DrawBookLibraryTableHeader(Gfx* gfx, Rect row) {
     if (row.IsEmpty()) return;
     BookLibraryColumnRects c = BookLibraryColumns(row);
     gfx->FillRect(row, ThemeControlBackgroundColor());
-    gfx->DrawLine(Rect(row.x,row.y+row.dy-1,row.dx,0), ThemeEdgeColor());
+    gfx->DrawLine(Rect(row.x, row.y + row.dy - 1, row.dx, 0), ThemeEdgeColor());
     PlatformFont* font = HomePageFont(13);
     Color col = ThemeWindowDarkerTextColor();
     u32 fmt = BookLibraryTextFormat(IsUIRtl());
-    gfx->DrawText(Tr("Title"),c.title,fmt,font,col);
-    gfx->DrawText(Tr("Author"),c.author,fmt,font,col);
-    gfx->DrawText(Tr("Language"),c.language,fmt,font,col);
-    gfx->DrawText(Tr("Tags"),c.tags,fmt,font,col);
-    gfx->DrawText(Tr("Format"),c.format,fmt,font,col);
-    gfx->DrawText(Tr("Last Read"),c.lastRead,fmt,font,col);
-    gfx->DrawText(Tr("Publisher"),c.publisher,fmt,font,col);
-    gfx->DrawText(Tr("Published on"),c.published,fmt,font,col);
-    gfx->DrawText(Tr("DRM"),c.drm,fmt,font,col);
+    gfx->DrawText(Tr("Title"), c.title, fmt, font, col);
+    gfx->DrawText(Tr("Author"), c.author, fmt, font, col);
+    gfx->DrawText(Tr("Tags"), c.tags, fmt, font, col);
+    gfx->DrawText(Tr("Format"), c.format, fmt, font, col);
+    gfx->DrawText(Tr("Last Read"), c.lastRead, fmt, font, col);
 }
 static void DrawBookLibraryListRow(Gfx* gfx, ThumbnailLayout& thumb, const StrVec& words,
                                    Vec<u8>& highlighted, PlatformFont* font, Color bg, bool rtl,
@@ -355,24 +364,25 @@ static void DrawBookLibraryListRow(Gfx* gfx, ThumbnailLayout& thumb, const StrVe
     BookLibraryGetInfo(fs->filePath, &info);
     if (selected) DrawHomeSelectionOutline(gfx, HomeSelectionOutlineRect(thumb), 4);
     if (gShowListSeparatorLine)
-        gfx->DrawLine(Rect(row.x,row.y+row.dy-1,row.dx,0), AccentColor(ThemeMainWindowBackgroundColor(),30));
+        gfx->DrawLine(Rect(row.x, row.y + row.dy - 1, row.dx, 0),
+                      AccentColor(ThemeMainWindowBackgroundColor(), 30));
     BookLibraryColumnRects c = BookLibraryColumns(row);
+    Rect coverBox(c.cover.x, row.y + ((row.dy - DpiScale(158)) / 2), c.cover.dx, DpiScale(158));
     Pixmap* cover = LoadThumbnail(fs);
     if (cover) {
-        gfx->DrawPixmap(cover, FitRectInRect(Size(cover->width,cover->height),c.cover));
-        thumb.szThumb = Size(cover->width,cover->height);
+        gfx->DrawPixmap(cover, FitRectInRect(Size(cover->width, cover->height), coverBox));
+        thumb.szThumb = Size(cover->width, cover->height);
+    } else {
+        gfx->FillRect(coverBox, ThemeControlBackgroundColor());
     }
     u32 fmt = BookLibraryTextFormat(rtl);
     TempStr title = len(info.title) > 0 ? str::DupTemp(info.title) : path::GetBaseNameTemp(fs->filePath);
-    DrawMaybeHighlightedText(gfx,c.title,title,words,highlighted,bg,rtl,false,fmt,font,ThemeWindowTextColor());
-    gfx->DrawText(info.author,c.author,fmt,font,ThemeWindowTextColor());
-    gfx->DrawText(info.language,c.language,fmt,font,ThemeWindowDarkerTextColor());
-    gfx->DrawText(info.tags,c.tags,fmt,font,ThemeWindowDarkerTextColor());
-    gfx->DrawText(info.format,c.format,fmt,font,ThemeWindowTextColor());
-    gfx->DrawText(info.lastRead,c.lastRead,fmt,font,ThemeWindowTextColor());
-    gfx->DrawText(info.publisher,c.publisher,fmt,font,ThemeWindowDarkerTextColor());
-    gfx->DrawText(info.published,c.published,fmt,font,ThemeWindowDarkerTextColor());
-    gfx->DrawText(info.drm,c.drm,fmt,font,ThemeWindowDarkerTextColor());
+    DrawMaybeHighlightedText(gfx, c.title, title, words, highlighted, bg, rtl, false, fmt, font,
+                             ThemeWindowTextColor());
+    gfx->DrawText(info.author, c.author, fmt, font, ThemeWindowTextColor());
+    gfx->DrawText(info.tags, c.tags, fmt, font, ThemeWindowDarkerTextColor());
+    gfx->DrawText(info.format, c.format, fmt, font, ThemeWindowTextColor());
+    gfx->DrawText(info.lastRead, c.lastRead, fmt, font, ThemeWindowTextColor());
 }
 '''
 
@@ -512,6 +522,61 @@ static void HomeRecentClicked(MainWindow* win, VirtMouseEvent*) { SetHomeLibrary
             "                          entries->libraryMode);",
             "entry renderer dispatch")
 
+    replace(home,
+            "    if (HomePageIsListView()) {\n"
+            "        DrawHomeListRow(gfx, *t, *entries->filterWords, *entries->highlighted, fontText, backgroundColor, isRtl,\n"
+            "                        isSelected, entries->libraryMode);\n"
+            "    } else {",
+            "    if (HomePageIsListView() || entries->libraryMode) {\n"
+            "        DrawHomeListRow(gfx, *t, *entries->filterWords, *entries->highlighted, fontText, backgroundColor, isRtl,\n"
+            "                        isSelected, entries->libraryMode);\n"
+            "    } else {",
+            "My Books grid mode uses wide row renderer")
+
+
+    replace(home,
+            "    if (HomePageIsListView()) {\n        return t.rcListRow;\n    }\n",
+            "    if (!t.rcListRow.IsEmpty()) {\n        return t.rcListRow;\n    }\n",
+            "use row geometry for Bookshelf hit testing")
+    replace(home,
+            "    if (HomePageIsListView()) {\n        // list: outline is the row, 1px shorter (separator line), with 0.5rem",
+            "    if (!t.rcListRow.IsEmpty()) {\n        // list: outline is the row, 1px shorter (separator line), with 0.5rem",
+            "use row selection bounds")
+    replace(home,
+            "    if (HomePageIsListView()) {\n        win->homePageSelIdx = 0;\n        return;\n    }",
+            "    if (HomePageIsListView() || (HomeEntries(win) && HomeEntries(win)->libraryMode)) {\n        win->homePageSelIdx = 0;\n        return;\n    }",
+            "search return for row-mode catalogue")
+    replace(home,
+            "    int nCols = HomePageIsListView() ? 1 : HomeGridColumnCount(win);\n    int delta;\n    if (HomePageIsListView()) {",
+            "    bool rowLayout = HomePageIsListView() || (entries && entries->libraryMode);\n    int nCols = rowLayout ? 1 : HomeGridColumnCount(win);\n    int delta;\n    if (rowLayout) {",
+            "single-column keyboard navigation for catalogue rows")
+    replace(home,
+            "            win->homePageSearchReturnCol = HomePageIsListView() ? 0 : (idx % nCols);",
+            "            win->homePageSearchReturnCol = rowLayout ? 0 : (idx % nCols);",
+            "search restores the first row column")
+    replace(home,
+            "    int lineDy = HomePageIsListView() ? kHomeListRowDy : ThumbnailFrameSize().dy + kThumbsSpaceBetweenY;",
+            "    HomeEntriesCtrl* entries = HomeEntries(win);\n"
+            "    int lineDy = (entries && entries->libraryMode) ? DpiScale(170)\n"
+            "        : (HomePageIsListView() ? kHomeListRowDy : ThumbnailFrameSize().dy + kThumbsSpaceBetweenY);",
+            "scroll full-height catalogue rows")
+    replace(home,
+            "    int thumbsRowDy = HomePageIsListView() ? kHomeListRowDy : ThumbnailFrameSize().dy + kThumbsSpaceBetweenY;",
+            "    HomeEntriesCtrl* entries = HomeEntries(win);\n"
+            "    int thumbsRowDy = (entries && entries->libraryMode) ? DpiScale(170)\n"
+            "        : (HomePageIsListView() ? kHomeListRowDy : ThumbnailFrameSize().dy + kThumbsSpaceBetweenY);",
+            "mouse-wheel catalogue row scrolling")
+    replace(home,
+            "    } else if (HomePageIsListView()) {\n        HomeEntriesCtrl* entries = HomeEntries(win);",
+            "    } else if (HomePageIsListView() || (HomeEntries(win) && HomeEntries(win)->libraryMode)) {\n"
+            "        HomeEntriesCtrl* entries = HomeEntries(win);",
+            "clear hover tip when leaving Bookshelf row")
+    replace(home,
+            "    if (!win || HomePageIsListView() || HomeSearchHasFocus(win)) {",
+            "    if (!win || HomePageIsListView() || (HomeEntries(win) && HomeEntries(win)->libraryMode) || HomeSearchHasFocus(win)) {",
+            "disable selection tooltip in row-mode My Books")
+
+
     replace(home, "    bool hasTip = false;\n\n    ~HomePageLayout();",
             "    bool hasTip = false;\n    Rect rcBookLibraryHeader;\n\n    ~HomePageLayout();", "Home layout header rect")
     replace(home, "    Rect rcTip;\n    Rect rcFreqRead;",
@@ -577,7 +642,7 @@ static void HomeRecentClicked(MainWindow* win, VirtMouseEvent*) { SetHomeLibrary
             "    auto* win = l.win;\n"
             "    HomeEntriesCtrl* entries = HomeEntries(win);\n"
             "    bool libraryMode = entries && entries->libraryMode;\n"
-            "    bool showList = HomePageIsListView();\n"
+            "    bool showList = HomePageIsListView() || libraryMode;\n"
             "    Vec<FileState*> allFileStates;\n"
             "    if (libraryMode) BookLibraryCollectFiles(HomeSearchQueryTemp(win), allFileStates, l.filterWords);\n"
             "    else if (gSettings->homePageSortByFrequentlyRead) {",
@@ -787,10 +852,10 @@ void HomeEntryCtrl::OnGetTooltip(VirtTooltipEvent* ev) {
     replace(home,
             r'''    int libraryHeaderDy = (libraryMode && showList) ? DpiScale(30) : 0;
     // Leave room above the first row''',
-            r'''    int libraryHeaderDy = (libraryMode && showList) ? DpiScale(40) : 0;
-    int libraryRowDy = (libraryMode && showList) ? DpiScale(68) : kHomeListRowDy;
-    int libraryThumbDx = (libraryMode && showList) ? DpiScale(48) : kHomeListThumbDx;
-    int libraryThumbDy = (libraryMode && showList) ? DpiScale(62) : kHomeListThumbDy;
+            r'''    int libraryHeaderDy = (libraryMode && showList) ? DpiScale(36) : 0;
+    int libraryRowDy = (libraryMode && showList) ? DpiScale(170) : kHomeListRowDy;
+    int libraryThumbDx = (libraryMode && showList) ? DpiScale(118) : kHomeListThumbDx;
+    int libraryThumbDy = (libraryMode && showList) ? DpiScale(158) : kHomeListThumbDy;
     // Leave room above the first row''', "enlarge Bookshelf row geometry")
     replace(home, "thumbsContentDy = (nFiles * kHomeListRowDy) + libraryHeaderDy;",
             "thumbsContentDy = (nFiles * libraryRowDy) + libraryHeaderDy;",
