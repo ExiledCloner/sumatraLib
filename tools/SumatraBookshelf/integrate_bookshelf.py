@@ -675,7 +675,7 @@ static void HomeRecentClicked(MainWindow* win, VirtMouseEvent*) { SetHomeLibrary
             "    }\n",
             "full-width Bookshelf table")
     replace(home,
-            "    bool showList = HomePageIsListView() || libraryMode;\n    // Leave room above the first row",
+            "    bool showList = HomePageIsListView();\n    // Leave room above the first row",
             "    int libraryHeaderDy = (libraryMode && showList) ? DpiScale(30) : 0;\n"
             "    // Leave room above the first row",
             "reserve sticky table-header height")
